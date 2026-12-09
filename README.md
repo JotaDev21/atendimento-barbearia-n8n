@@ -4,11 +4,17 @@ Atendimento e agendamento automatizados com n8n. Projeto demonstrativo, com dado
 
 | Parte | Situação |
 |---|---|
-| Atendimento pelo chat do n8n (`fluxos/demo-chat.json`) | Agendamento testado no n8n Cloud |
+| Atendimento pelo chat do n8n (`fluxos/demo-chat.json`) | Testado no n8n Cloud: agendamento, cancelamento, bloqueio de horário ocupado e lembrete simulado |
 | Integração com WhatsApp Cloud API (`fluxos/atendimento.json`) | Preparada, **ainda não testada** |
-| Remarcação, cancelamento e lembrete | Cobertos por testes automatizados |
+| Remarcação e lembrete automático | Cobertos apenas por testes automatizados |
 
 ## Demonstração
+
+Bot rodando no n8n Cloud:
+
+![Agendamento, lembrete simulado e cancelamento no chat do n8n](docs/demo-n8n.gif)
+
+### Simulação no navegador
 
 Abra `demo/index.html` no navegador. É uma simulação que usa as mesmas regras de `src/bot.js`, sem WhatsApp nem n8n.
 
