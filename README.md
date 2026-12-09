@@ -14,6 +14,12 @@ Bot rodando no n8n Cloud:
 
 ![Agendamento, lembrete simulado e cancelamento no chat do n8n](docs/demo-n8n.gif)
 
+[Ver em vídeo (MP4)](docs/demo-n8n.mp4)
+
+Fluxo da demonstração no editor do n8n:
+
+![Nós Chat e Atender ligados](docs/fluxo-n8n.png)
+
 ### Simulação no navegador
 
 Abra `demo/index.html` no navegador. É uma simulação que usa as mesmas regras de `src/bot.js`, sem WhatsApp nem n8n.
