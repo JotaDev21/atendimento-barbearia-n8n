@@ -14,7 +14,7 @@ Bot rodando no n8n Cloud:
 
 ![Agendamento e remarcação por frases, lembrete simulado e cancelamento no chat do n8n](docs/demo-n8n.gif)
 
-[Ver em vídeo (MP4)](docs/demo-n8n.mp4) · [Vídeo de apresentação, 27s (MP4)](docs/video-apresentacao.mp4)
+[Ver em vídeo (MP4)](docs/demo-n8n.mp4) · [Vídeo de apresentação, 32s (MP4)](docs/video-apresentacao.mp4)
 
 Fluxo da demonstração no editor do n8n:
 
