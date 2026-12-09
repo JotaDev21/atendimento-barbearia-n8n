@@ -4,15 +4,15 @@ Atendimento e agendamento automatizados com n8n. Projeto demonstrativo, com dado
 
 | Parte | Situação |
 |---|---|
-| Atendimento pelo chat do n8n (`fluxos/demo-chat.json`) | Testado no n8n Cloud: agendamento, cancelamento, bloqueio de horário ocupado e lembrete simulado |
+| Atendimento pelo chat do n8n (`fluxos/demo-chat.json`) | Testado no n8n Cloud: agendamento, remarcação, cancelamento, frases por palavras-chave, bloqueio de horário ocupado e lembrete simulado |
 | Integração com WhatsApp Cloud API (`fluxos/atendimento.json`) | Preparada, **ainda não testada** |
-| Remarcação e lembrete automático | Cobertos apenas por testes automatizados |
+| Lembrete automático (a cada 15 minutos) | Coberto apenas por testes automatizados |
 
 ## Demonstração
 
 Bot rodando no n8n Cloud:
 
-![Agendamento, lembrete simulado e cancelamento no chat do n8n](docs/demo-n8n.gif)
+![Agendamento e remarcação por frases, lembrete simulado e cancelamento no chat do n8n](docs/demo-n8n.gif)
 
 [Ver em vídeo (MP4)](docs/demo-n8n.mp4)
 
@@ -30,6 +30,7 @@ Para a versão em n8n, importe `fluxos/demo-chat.json`, publique e abra a **Chat
 
 ## O que faz
 
+- Entende frases simples por palavras-chave (sem IA), como "quero cortar o cabelo amanhã de manhã", e mantém o menu numérico
 - Mostra preços, horário de funcionamento e endereço
 - Agenda sem sobrepor horários
 - Remarca e cancela
@@ -69,6 +70,7 @@ node --test
 - A agenda fica nos dados internos do fluxo, que o n8n só guarda com o fluxo ativo (não em teste manual)
 - Duas confirmações exatamente simultâneas podem se sobrepor; falta um banco de dados com restrição de horário
 - Um profissional e um horário futuro por cliente
+- O reconhecimento de frases cobre só as palavras previstas; negações como "amanhã não" são mal interpretadas
 - Sem feriados
 - Avisos ao dono só chegam se ele falou com o bot nas últimas 24h
 - Lembrete que falhar no envio não é reenviado
@@ -76,5 +78,5 @@ node --test
 ## Próximos passos
 
 - [ ] Banco de dados ou Google Calendar
-- [ ] Entender frases livres com IA
+- [ ] IA para frases que as palavras-chave não reconhecem
 - [ ] Modelo aprovado também para os avisos ao dono
