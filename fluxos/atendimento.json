@@ -1,0 +1,171 @@
+{
+  "id": "salaoAtendimento",
+  "name": "Atendimento da barbearia",
+  "nodes": [
+    {
+      "id": "Mensagem recebida",
+      "name": "Mensagem recebida",
+      "type": "n8n-nodes-base.whatsAppTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "updates": [
+          "messages"
+        ],
+        "options": {}
+      },
+      "webhookId": "salao-atendimento-whatsapp"
+    },
+    {
+      "id": "Atender",
+      "name": "Atender",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Regras do atendimento. Este arquivo e copiado para dentro do fluxo do n8n\n// pelo gerar-fluxo.js. Todos os dados abaixo sao ficticios.\nconst CONFIG = {\n  nome: 'Barbearia Exemplo',\n  endereco: 'Rua Exemplo, 123 - Centro',\n  donoChatId: '', // WhatsApp do dono: envie /meuid ao bot e cole o numero aqui\n  diasAbertos: [2, 3, 4, 5, 6], // 0 = domingo\n  abre: 9,\n  fecha: 19,\n  lembreteHorasAntes: 2,\n  servicos: [\n    { nome: 'Corte', preco: 40, minutos: 30 },\n    { nome: 'Barba', preco: 30, minutos: 30 },\n    { nome: 'Corte + barba', preco: 60, minutos: 60 },\n  ],\n};\n\nconst FUSO = -3 * 3600000; // horario de Brasilia\nconst DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'];\nconst p2 = (n) => String(n).padStart(2, '0');\nconst local = (ms) => new Date(ms + FUSO); // ler somente com getUTC*\nconst hora = (ms) => `${p2(local(ms).getUTCHours())}:${p2(local(ms).getUTCMinutes())}`;\nconst dia = (ms) => `${DIAS[local(ms).getUTCDay()]} ${p2(local(ms).getUTCDate())}/${p2(local(ms).getUTCMonth() + 1)}`;\nconst quando = (ms) => `${dia(ms)} às ${hora(ms)}`;\nconst lista = (itens) => itens.map((t, i) => `${i + 1} - ${t}`).join('\\n');\nconst VOLTAR = '\\n\\n0 - Voltar ao menu';\n\nconst MENU = `Olá! Sou o assistente da ${CONFIG.nome}.\\nDigite o número:\\n` +\n  lista(['Agendar', 'Meu horário (remarcar ou cancelar)', 'Preços', 'Funcionamento e endereço', 'Falar com atendente']);\n\nfunction horariosLivres(agenda, inicioDia, minutos, agora, ignorarChat) {\n  const livres = [];\n  const fim = inicioDia + CONFIG.fecha * 3600000;\n  for (let t = inicioDia + CONFIG.abre * 3600000; t + minutos * 60000 <= fim; t += 30 * 60000) {\n    const ocupado = agenda.some((a) => a.chatId !== ignorarChat && t < a.fim && t + minutos * 60000 > a.inicio);\n    if (t > agora && !ocupado) livres.push(t);\n  }\n  return livres;\n}\n\nfunction diasDisponiveis(agenda, minutos, agora, chatId) {\n  const d = local(agora);\n  const hoje = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - FUSO;\n  const dias = [];\n  for (let i = 0; i < 14 && dias.length < 5; i++) {\n    const inicio = hoje + i * 86400000;\n    if (!CONFIG.diasAbertos.includes(local(inicio).getUTCDay())) continue;\n    if (horariosLivres(agenda, inicio, minutos, agora, chatId).length) dias.push(inicio);\n  }\n  return dias;\n}\n\n// entrada: { chatId, texto, nome, contato }. Devolve [{ chatId, resposta }].\nfunction processar(estado, entrada, agora) {\n  estado.agenda = (estado.agenda || []).filter((a) => a.fim > agora);\n  estado.conversas = estado.conversas || {};\n\n  const { chatId, nome } = entrada;\n  const texto = (entrada.texto || '').trim();\n  const n = /^\\d+$/.test(texto) ? Number(texto) : null;\n  const conversa = estado.conversas[chatId] || { passo: 'menu' };\n  const meu = estado.agenda.find((a) => a.chatId === chatId);\n  const saida = [];\n  const responder = (resposta) => saida.push({ chatId, resposta });\n  const avisarDono = (resposta) => CONFIG.donoChatId && saida.push({ chatId: CONFIG.donoChatId, resposta });\n  const ir = (passo, dados = {}) => { estado.conversas[chatId] = { ...dados, passo }; };\n  const menu = (antes = '') => { delete estado.conversas[chatId]; responder(antes + MENU); };\n  const invalido = () => responder('Não entendi. Responda com um dos números acima, ou 0 para voltar ao menu.');\n\n  const pedirServico = () => {\n    ir('servico');\n    responder('Qual serviço?\\n' + lista(CONFIG.servicos.map((s) => `${s.nome} (R$ ${s.preco})`)) + VOLTAR);\n  };\n  const pedirDia = (servico, aviso = '') => {\n    const dias = diasDisponiveis(estado.agenda, CONFIG.servicos[servico].minutos, agora, chatId);\n    if (!dias.length) return menu('Não há horários livres nos próximos dias.\\n\\n');\n    ir('dia', { servico, dias });\n    responder(aviso + 'Qual dia?\\n' + lista(dias.map(dia)) + VOLTAR);\n  };\n  const chamarAtendente = (contato) => {\n    avisarDono(`Cliente pedindo atendimento: ${nome} (${contato})`);\n    menu(CONFIG.donoChatId ? 'Pronto, avisei o atendente. Ele vai falar com você.\\n\\n'\n      : `O atendente ainda não está configurado. Passe no endereço: ${CONFIG.endereco}.\\n\\n`);\n  };\n\n  if (texto === '/meuid') responder(`Seu chat ID é ${chatId}`);\n  else if (texto === '0' || texto.startsWith('/')) menu();\n  else if (conversa.passo === 'menu') {\n    if (n === 1) {\n      if (meu) menu(`Você já tem horário: ${quando(meu.inicio)}. Use a opção 2 para remarcar.\\n\\n`);\n      else pedirServico();\n    } else if (n === 2) {\n      if (!meu) menu('Você não tem horário marcado.\\n\\n');\n      else {\n        ir('meu');\n        responder(`${CONFIG.servicos[meu.servico].nome}, ${quando(meu.inicio)}.\\n1 - Remarcar\\n2 - Cancelar` + VOLTAR);\n      }\n    } else if (n === 3) {\n      menu(CONFIG.servicos.map((s) => `${s.nome}: R$ ${s.preco}`).join('\\n') + '\\n\\n');\n    } else if (n === 4) {\n      const dias = CONFIG.diasAbertos.map((d) => DIAS[d]).join(', ');\n      menu(`Aberto ${dias}, das ${CONFIG.abre}h às ${CONFIG.fecha}h.\\n${CONFIG.endereco}\\n\\n`);\n    } else if (n === 5) {\n      if (entrada.contato) chamarAtendente(entrada.contato);\n      else { ir('telefone'); responder('Qual seu telefone com DDD?' + VOLTAR); }\n    } else menu();\n  } else if (conversa.passo === 'telefone') {\n    if (texto.replace(/\\D/g, '').length >= 10) chamarAtendente(texto);\n    else responder('Digite o telefone com DDD, ou 0 para voltar.');\n  } else if (conversa.passo === 'meu') {\n    if (!meu) menu('Esse horário já passou.\\n\\n');\n    else if (n === 1) pedirDia(meu.servico);\n    else if (n === 2) {\n      estado.agenda = estado.agenda.filter((a) => a !== meu);\n      avisarDono(`Cancelado: ${meu.nome}, ${quando(meu.inicio)}`);\n      menu('Horário cancelado.\\n\\n');\n    } else invalido();\n  } else if (conversa.passo === 'servico') {\n    if (CONFIG.servicos[n - 1]) pedirDia(n - 1);\n    else invalido();\n  } else if (conversa.passo === 'dia') {\n    const escolhido = conversa.dias[n - 1];\n    if (escolhido === undefined) invalido();\n    else {\n      const horas = horariosLivres(estado.agenda, escolhido, CONFIG.servicos[conversa.servico].minutos, agora, chatId);\n      if (!horas.length) pedirDia(conversa.servico, 'Esse dia acabou de lotar.\\n');\n      else {\n        ir('hora', { servico: conversa.servico, dia: escolhido, horas });\n        responder('Qual horário?\\n' + lista(horas.map(hora)) + VOLTAR);\n      }\n    }\n  } else if (conversa.passo === 'hora') {\n    const inicio = conversa.horas[n - 1];\n    if (inicio === undefined) invalido();\n    else {\n      ir('confirmar', { servico: conversa.servico, inicio });\n      responder(`Confirmar ${CONFIG.servicos[conversa.servico].nome}, ${quando(inicio)}?\\n1 - Sim\\n2 - Não`);\n    }\n  } else if (conversa.passo === 'confirmar') {\n    if (n === 2) menu('Tudo bem, nada foi alterado.\\n\\n');\n    else if (n !== 1) invalido();\n    else {\n      const { servico, inicio } = conversa;\n      const minutos = CONFIG.servicos[servico].minutos;\n      const d = local(inicio);\n      const inicioDia = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - FUSO;\n      // confere de novo: outra pessoa pode ter marcado enquanto o cliente decidia\n      if (!horariosLivres(estado.agenda, inicioDia, minutos, agora, chatId).includes(inicio)) {\n        pedirDia(servico, 'Esse horário não está mais disponível.\\n');\n      } else {\n        estado.agenda = estado.agenda.filter((a) => a.chatId !== chatId);\n        estado.agenda.push({\n          chatId, nome, servico, inicio, fim: inicio + minutos * 60000,\n          // marcado em cima da hora nao precisa de lembrete\n          lembrado: inicio - agora <= CONFIG.lembreteHorasAntes * 3600000,\n        });\n        avisarDono(`${meu ? 'Remarcado' : 'Novo horário'}: ${nome}, ${CONFIG.servicos[servico].nome}, ${quando(inicio)}`);\n        menu(`Agendado: ${quando(inicio)}. Até lá!\\n\\n`);\n      }\n    }\n  } else menu();\n\n  return saida;\n}\n\nfunction lembretes(estado, agora) {\n  const limite = CONFIG.lembreteHorasAntes * 3600000;\n  return (estado.agenda || [])\n    .filter((a) => !a.lembrado && a.inicio > agora && a.inicio - agora <= limite)\n    .map((a) => {\n      a.lembrado = true;\n      return { chatId: a.chatId, quando: quando(a.inicio), resposta: `Lembrete: você tem horário na ${CONFIG.nome} ${quando(a.inicio)}.` };\n    });\n}\n\nconst estado = $getWorkflowStaticData('global');\nconst saida = [];\nfor (const item of $input.all()) {\n  const nome = item.json.contacts?.[0]?.profile?.name || 'Cliente';\n  for (const msg of item.json.messages || []) {\n    saida.push(...processar(estado, {\n      chatId: msg.from,\n      texto: msg.text?.body,\n      nome,\n      contato: '+' + msg.from,\n    }, Date.now()));\n  }\n}\nreturn saida.map((json) => ({ json }));"
+      }
+    },
+    {
+      "id": "Responder",
+      "name": "Responder",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        540,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "phoneNumberId": "",
+        "recipientPhoneNumber": "={{ $json.chatId }}",
+        "operation": "send",
+        "textBody": "={{ $json.resposta }}",
+        "additionalFields": {}
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "A cada 15 minutos",
+      "name": "A cada 15 minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        220
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "Buscar lembretes",
+      "name": "Buscar lembretes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        220
+      ],
+      "parameters": {
+        "jsCode": "// Regras do atendimento. Este arquivo e copiado para dentro do fluxo do n8n\n// pelo gerar-fluxo.js. Todos os dados abaixo sao ficticios.\nconst CONFIG = {\n  nome: 'Barbearia Exemplo',\n  endereco: 'Rua Exemplo, 123 - Centro',\n  donoChatId: '', // WhatsApp do dono: envie /meuid ao bot e cole o numero aqui\n  diasAbertos: [2, 3, 4, 5, 6], // 0 = domingo\n  abre: 9,\n  fecha: 19,\n  lembreteHorasAntes: 2,\n  servicos: [\n    { nome: 'Corte', preco: 40, minutos: 30 },\n    { nome: 'Barba', preco: 30, minutos: 30 },\n    { nome: 'Corte + barba', preco: 60, minutos: 60 },\n  ],\n};\n\nconst FUSO = -3 * 3600000; // horario de Brasilia\nconst DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'];\nconst p2 = (n) => String(n).padStart(2, '0');\nconst local = (ms) => new Date(ms + FUSO); // ler somente com getUTC*\nconst hora = (ms) => `${p2(local(ms).getUTCHours())}:${p2(local(ms).getUTCMinutes())}`;\nconst dia = (ms) => `${DIAS[local(ms).getUTCDay()]} ${p2(local(ms).getUTCDate())}/${p2(local(ms).getUTCMonth() + 1)}`;\nconst quando = (ms) => `${dia(ms)} às ${hora(ms)}`;\nconst lista = (itens) => itens.map((t, i) => `${i + 1} - ${t}`).join('\\n');\nconst VOLTAR = '\\n\\n0 - Voltar ao menu';\n\nconst MENU = `Olá! Sou o assistente da ${CONFIG.nome}.\\nDigite o número:\\n` +\n  lista(['Agendar', 'Meu horário (remarcar ou cancelar)', 'Preços', 'Funcionamento e endereço', 'Falar com atendente']);\n\nfunction horariosLivres(agenda, inicioDia, minutos, agora, ignorarChat) {\n  const livres = [];\n  const fim = inicioDia + CONFIG.fecha * 3600000;\n  for (let t = inicioDia + CONFIG.abre * 3600000; t + minutos * 60000 <= fim; t += 30 * 60000) {\n    const ocupado = agenda.some((a) => a.chatId !== ignorarChat && t < a.fim && t + minutos * 60000 > a.inicio);\n    if (t > agora && !ocupado) livres.push(t);\n  }\n  return livres;\n}\n\nfunction diasDisponiveis(agenda, minutos, agora, chatId) {\n  const d = local(agora);\n  const hoje = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - FUSO;\n  const dias = [];\n  for (let i = 0; i < 14 && dias.length < 5; i++) {\n    const inicio = hoje + i * 86400000;\n    if (!CONFIG.diasAbertos.includes(local(inicio).getUTCDay())) continue;\n    if (horariosLivres(agenda, inicio, minutos, agora, chatId).length) dias.push(inicio);\n  }\n  return dias;\n}\n\n// entrada: { chatId, texto, nome, contato }. Devolve [{ chatId, resposta }].\nfunction processar(estado, entrada, agora) {\n  estado.agenda = (estado.agenda || []).filter((a) => a.fim > agora);\n  estado.conversas = estado.conversas || {};\n\n  const { chatId, nome } = entrada;\n  const texto = (entrada.texto || '').trim();\n  const n = /^\\d+$/.test(texto) ? Number(texto) : null;\n  const conversa = estado.conversas[chatId] || { passo: 'menu' };\n  const meu = estado.agenda.find((a) => a.chatId === chatId);\n  const saida = [];\n  const responder = (resposta) => saida.push({ chatId, resposta });\n  const avisarDono = (resposta) => CONFIG.donoChatId && saida.push({ chatId: CONFIG.donoChatId, resposta });\n  const ir = (passo, dados = {}) => { estado.conversas[chatId] = { ...dados, passo }; };\n  const menu = (antes = '') => { delete estado.conversas[chatId]; responder(antes + MENU); };\n  const invalido = () => responder('Não entendi. Responda com um dos números acima, ou 0 para voltar ao menu.');\n\n  const pedirServico = () => {\n    ir('servico');\n    responder('Qual serviço?\\n' + lista(CONFIG.servicos.map((s) => `${s.nome} (R$ ${s.preco})`)) + VOLTAR);\n  };\n  const pedirDia = (servico, aviso = '') => {\n    const dias = diasDisponiveis(estado.agenda, CONFIG.servicos[servico].minutos, agora, chatId);\n    if (!dias.length) return menu('Não há horários livres nos próximos dias.\\n\\n');\n    ir('dia', { servico, dias });\n    responder(aviso + 'Qual dia?\\n' + lista(dias.map(dia)) + VOLTAR);\n  };\n  const chamarAtendente = (contato) => {\n    avisarDono(`Cliente pedindo atendimento: ${nome} (${contato})`);\n    menu(CONFIG.donoChatId ? 'Pronto, avisei o atendente. Ele vai falar com você.\\n\\n'\n      : `O atendente ainda não está configurado. Passe no endereço: ${CONFIG.endereco}.\\n\\n`);\n  };\n\n  if (texto === '/meuid') responder(`Seu chat ID é ${chatId}`);\n  else if (texto === '0' || texto.startsWith('/')) menu();\n  else if (conversa.passo === 'menu') {\n    if (n === 1) {\n      if (meu) menu(`Você já tem horário: ${quando(meu.inicio)}. Use a opção 2 para remarcar.\\n\\n`);\n      else pedirServico();\n    } else if (n === 2) {\n      if (!meu) menu('Você não tem horário marcado.\\n\\n');\n      else {\n        ir('meu');\n        responder(`${CONFIG.servicos[meu.servico].nome}, ${quando(meu.inicio)}.\\n1 - Remarcar\\n2 - Cancelar` + VOLTAR);\n      }\n    } else if (n === 3) {\n      menu(CONFIG.servicos.map((s) => `${s.nome}: R$ ${s.preco}`).join('\\n') + '\\n\\n');\n    } else if (n === 4) {\n      const dias = CONFIG.diasAbertos.map((d) => DIAS[d]).join(', ');\n      menu(`Aberto ${dias}, das ${CONFIG.abre}h às ${CONFIG.fecha}h.\\n${CONFIG.endereco}\\n\\n`);\n    } else if (n === 5) {\n      if (entrada.contato) chamarAtendente(entrada.contato);\n      else { ir('telefone'); responder('Qual seu telefone com DDD?' + VOLTAR); }\n    } else menu();\n  } else if (conversa.passo === 'telefone') {\n    if (texto.replace(/\\D/g, '').length >= 10) chamarAtendente(texto);\n    else responder('Digite o telefone com DDD, ou 0 para voltar.');\n  } else if (conversa.passo === 'meu') {\n    if (!meu) menu('Esse horário já passou.\\n\\n');\n    else if (n === 1) pedirDia(meu.servico);\n    else if (n === 2) {\n      estado.agenda = estado.agenda.filter((a) => a !== meu);\n      avisarDono(`Cancelado: ${meu.nome}, ${quando(meu.inicio)}`);\n      menu('Horário cancelado.\\n\\n');\n    } else invalido();\n  } else if (conversa.passo === 'servico') {\n    if (CONFIG.servicos[n - 1]) pedirDia(n - 1);\n    else invalido();\n  } else if (conversa.passo === 'dia') {\n    const escolhido = conversa.dias[n - 1];\n    if (escolhido === undefined) invalido();\n    else {\n      const horas = horariosLivres(estado.agenda, escolhido, CONFIG.servicos[conversa.servico].minutos, agora, chatId);\n      if (!horas.length) pedirDia(conversa.servico, 'Esse dia acabou de lotar.\\n');\n      else {\n        ir('hora', { servico: conversa.servico, dia: escolhido, horas });\n        responder('Qual horário?\\n' + lista(horas.map(hora)) + VOLTAR);\n      }\n    }\n  } else if (conversa.passo === 'hora') {\n    const inicio = conversa.horas[n - 1];\n    if (inicio === undefined) invalido();\n    else {\n      ir('confirmar', { servico: conversa.servico, inicio });\n      responder(`Confirmar ${CONFIG.servicos[conversa.servico].nome}, ${quando(inicio)}?\\n1 - Sim\\n2 - Não`);\n    }\n  } else if (conversa.passo === 'confirmar') {\n    if (n === 2) menu('Tudo bem, nada foi alterado.\\n\\n');\n    else if (n !== 1) invalido();\n    else {\n      const { servico, inicio } = conversa;\n      const minutos = CONFIG.servicos[servico].minutos;\n      const d = local(inicio);\n      const inicioDia = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - FUSO;\n      // confere de novo: outra pessoa pode ter marcado enquanto o cliente decidia\n      if (!horariosLivres(estado.agenda, inicioDia, minutos, agora, chatId).includes(inicio)) {\n        pedirDia(servico, 'Esse horário não está mais disponível.\\n');\n      } else {\n        estado.agenda = estado.agenda.filter((a) => a.chatId !== chatId);\n        estado.agenda.push({\n          chatId, nome, servico, inicio, fim: inicio + minutos * 60000,\n          // marcado em cima da hora nao precisa de lembrete\n          lembrado: inicio - agora <= CONFIG.lembreteHorasAntes * 3600000,\n        });\n        avisarDono(`${meu ? 'Remarcado' : 'Novo horário'}: ${nome}, ${CONFIG.servicos[servico].nome}, ${quando(inicio)}`);\n        menu(`Agendado: ${quando(inicio)}. Até lá!\\n\\n`);\n      }\n    }\n  } else menu();\n\n  return saida;\n}\n\nfunction lembretes(estado, agora) {\n  const limite = CONFIG.lembreteHorasAntes * 3600000;\n  return (estado.agenda || [])\n    .filter((a) => !a.lembrado && a.inicio > agora && a.inicio - agora <= limite)\n    .map((a) => {\n      a.lembrado = true;\n      return { chatId: a.chatId, quando: quando(a.inicio), resposta: `Lembrete: você tem horário na ${CONFIG.nome} ${quando(a.inicio)}.` };\n    });\n}\n\nconst estado = $getWorkflowStaticData('global');\nreturn lembretes(estado, Date.now()).map((json) => ({ json }));"
+      }
+    },
+    {
+      "id": "Enviar lembrete",
+      "name": "Enviar lembrete",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        540,
+        220
+      ],
+      "parameters": {
+        "resource": "message",
+        "phoneNumberId": "",
+        "recipientPhoneNumber": "={{ $json.chatId }}",
+        "operation": "sendTemplate",
+        "template": "lembrete_horario|pt_BR",
+        "components": {
+          "component": [
+            {
+              "type": "body",
+              "bodyParameters": {
+                "parameter": [
+                  {
+                    "type": "text",
+                    "text": "={{ $json.quando }}"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Mensagem recebida": {
+      "main": [
+        [
+          {
+            "node": "Atender",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atender": {
+      "main": [
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A cada 15 minutos": {
+      "main": [
+        [
+          {
+            "node": "Buscar lembretes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar lembretes": {
+      "main": [
+        [
+          {
+            "node": "Enviar lembrete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "active": false
+}
