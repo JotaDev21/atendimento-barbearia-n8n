@@ -89,7 +89,11 @@ return [{ json: { output } }];`;
 const demoChat = {
   name: 'Atendimento da barbearia (chat de demonstracao)',
   nodes: [
-    { ...no('Chat', 'chatTrigger', 1.1, [0, 0], { public: true, options: {} }, { webhookId: 'salao-atendimento-chat' }),
+    { ...no('Chat', 'chatTrigger', 1.1, [0, 0], {
+      public: true,
+      initialMessages: 'Olá! 👋\nMande "oi" para começar.',
+      options: { title: 'Barbearia Exemplo', subtitle: 'Agendamento automático (demonstração)', inputPlaceholder: 'Digite sua mensagem' },
+    }, { webhookId: 'salao-atendimento-chat' }),
       type: '@n8n/n8n-nodes-langchain.chatTrigger' },
     no('Atender', 'code', 2, [260, 0], { jsCode: conversar }),
   ],

@@ -12,7 +12,12 @@
       ],
       "parameters": {
         "public": true,
-        "options": {}
+        "initialMessages": "Olá! 👋\nMande \"oi\" para começar.",
+        "options": {
+          "title": "Barbearia Exemplo",
+          "subtitle": "Agendamento automático (demonstração)",
+          "inputPlaceholder": "Digite sua mensagem"
+        }
       },
       "webhookId": "salao-atendimento-chat"
     },
